@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d6efd">
+<link rel="manifest" href="manifest.json">
+<title>दुकान स्टॉक</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:sans-serif;margin:0;background:#f2f4f8}
+header{background:#0d6efd;color:#fff;padding:14px;text-align:center;font-size:20px}
+main{padding:12px;max-width:500px;margin:auto}
+.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 4px #0002}
+.nav{display:flex;gap:8px;align-items:center}
+.nav button{flex:0 0 90px}
+.nav .title{flex:1;text-align:center;font-size:20px;font-weight:bold}
+.stock{font-size:42px;text-align:center;margin:8px 0;color:#0d6efd}
+.stock.low{color:#d9534f}
+input,select{width:100%;padding:11px;margin:4px 0;font-size:16px;border:1px solid #bbb;border-radius:8px}
+button{padding:11px;font-size:16px;border:0;border-radius:8px;background:#0d6efd;color:#fff;cursor:pointer}
+button.g{background:#198754}button.r{background:#d9534f}button.o{background:#fd7e14}button.x{background:#6c757d}
+.row{display:flex;gap:8px}.row>*{flex:1}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:6px;border-bottom:1px solid #eee;text-align:left}
+.small{font-size:13px;color:#666}
+</style>
+</head>
+<body>
+<header>🏪 दुकान स्टॉक हिसाब</header>
+<main>
+
+<div class="card">
+  <div class="row">
+    <input id="newName" placeholder="नया सामान का नाम">
+    <button class="g" onclick="addItem()" style="flex:0 0 90px">जोड़ें</button>
+  </div>
+</div>
+
+<div id="empty" class="card" style="display:none">पहले ऊपर से कोई सामान जोड़िए।</div>
+
+<div id="view" style="display:none">
+  <div class="card">
+    <div class="nav">
+      <button class="x" onclick="move(-1)">⬅ पिछला</button>
+      <div class="title" id="iname"></div>
+      <button class="x" onclick="move(1)">अगला ➡</button>
+    </div>
+    <div class="small" style="text-align:center" id="pos"></div>
+    <div class="stock" id="istock"></div>
+    <div class="small" style="text-align:center">बचा हुआ स्टॉक</div>
+  </div>
+
+  <div class="card">
+    <input id="qty" type="number" inputmode="decimal" placeholder="मात्रा (Qty)">
+    <input id="price" type="number" inputmode="decimal" placeholder="प्रति नग दाम ₹ (ज़रूरी नहीं)">
+    <div class="row">
+      <button class="g" onclick="act('kharid')">📥 खरीद</button>
+      <button class="r" onclick="act('bikri')">📤 बिक्री</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="o" onclick="act('plus')">➕ स्टॉक बढ़ाएँ</button>
+      <button class="o" onclick="act('minus')">➖ स्टॉक घटाएँ</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <b>इस सामान का हिसाब</b>
+    <div class="small" id="sum"></div>
+    <table id="hist"></table>
+    <button class="x" style="margin-top:8px" onclick="undo()">↩ आखिरी एंट्री हटाएँ</button>
+    <button class="r" style="margin-top:8px" onclick="delItem()">🗑 यह सामान हटाएँ</button>
+  </div>
+</div>
+
+<div class="card">
+  <b>सारे सामान</b>
+  <table id="all"></table>
+  <div class="row" style="margin-top:8px">
+    <button class="x" onclick="backup()">⬇ बैकअप</button>
+    <button class="x" onclick="document.getElementById('file').click()">⬆ रिस्टोर</button>
+  </div>
+  <input type="file" id="file" accept=".json" style="display:none" onchange="restore(event)">
+</div>
+
+</main>
+<script>
+const KEY='dukan_stock_v1';
+let db=JSON.parse(localStorage.getItem(KEY)||'{"items":[],"cur":0}');
+const save=()=>localStorage.setItem(KEY,JSON.stringify(db));
+const $=id=>document.getElementById(id);
+const LABEL={kharid:'खरीद',bikri:'बिक्री',plus:'बढ़ाया',minus:'घटाया'};
+
+function addItem(){
+  const n=$('newName').value.trim();
+  if(!n)return alert('नाम लिखिए');
+  if(db.items.some(i=>i.name.toLowerCase()===n.toLowerCase()))return alert('यह सामान पहले से है');
+  db.items.push({name:n,stock:0,log:[]});
+  db.cur=db.items.length-1;
+  $('newName').value='';save();render();
+}
+function move(d){
+  const n=db.items.length;if(!n)return;
+  db.cur=(db.cur+d+n)%n;save();render();
+}
+function act(type){
+  const it=db.items[db.cur];if(!it)return;
+  const q=parseFloat($('qty').value);
+  if(!(q>0))return alert('सही मात्रा लिखिए');
+  const p=parseFloat($('price').value)||0;
+  if((type==='bikri'||type==='minus')&&q>it.stock){
+    if(!confirm('स्टॉक सिर्फ '+it.stock+' है। फिर भी आगे बढ़ें?'))return;
+  }
+  it.stock+=(type==='kharid'||type==='plus')?q:-q;
+  it.log.push({t:type,q:q,p:p,d:new Date().toLocaleString('en-IN')});
+  $('qty').value='';$('price').value='';
+  save();render();
+}
+function undo(){
+  const it=db.items[db.cur];
+  if(!it||!it.log.length)return;
+  const l=it.log.pop();
+  it.stock+=(l.t==='kharid'||l.t==='plus')?-l.q:l.q;
+  save();render();
+}
+function delItem(){
+  const it=db.items[db.cur];
+  if(!it||!confirm(it.name+' और उसका पूरा हिसाब हटाएँ?'))return;
+  db.items.splice(db.cur,1);db.cur=0;save();render();
+}
+function render(){
+  const has=db.items.length>0;
+  $('empty').style.display=has?'none':'block';
+  $('view').style.display=has?'block':'none';
+  if(has){
+    if(db.cur>=db.items.length)db.cur=0;
+    const it=db.items[db.cur];
+    $('iname').textContent=it.name;
+    $('pos').textContent=(db.cur+1)+' / '+db.items.length;
+    $('istock').textContent=it.stock;
+    $('istock').className='stock'+(it.stock<=0?' low':'');
+    let buy=0,sell=0;
+    it.log.forEach(l=>{if(l.t==='kharid')buy+=l.q*l.p;if(l.t==='bikri')sell+=l.q*l.p;});
+    $('sum').textContent='कुल खरीद ₹'+buy.toFixed(2)+'  |  कुल बिक्री ₹'+sell.toFixed(2);
+    let h='<tr><th>तारीख</th><th>प्रकार</th><th>मात्रा</th><th>दाम</th></tr>';
+    it.log.slice().reverse().slice(0,30).forEach(l=>{
+      h+='<tr><td>'+l.d+'</td><td>'+LABEL[l.t]+'</td><td>'+l.q+'</td><td>'+(l.p?'₹'+l.p:'-')+'</td></tr>';
+    });
+    $('hist').innerHTML=h;
+  }
+  let a='<tr><th>सामान</th><th>स्टॉक</th></tr>';
+  db.items.forEach((i,k)=>{
+    a+='<tr onclick="db.cur='+k+';save();render();window.scrollTo(0,0)" style="cursor:pointer"><td>'+
+      i.name.replace(/</g,'&lt;')+'</td><td>'+i.stock+'</td></tr>';
+  });
+  $('all').innerHTML=a;
+}
+function backup(){
+  const b=new Blob([JSON.stringify(db)],{type:'application/json'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(b);
+  a.download='dukan-backup-'+new Date().toISOString().slice(0,10)+'.json';
+  a.click();
+}
+function restore(e){
+  const f=e.target.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{
+    try{
+      const d=JSON.parse(r.result);
+      if(!Array.isArray(d.items))throw 0;
+      db=d;save();render();alert('रिस्टोर हो गया');
+    }catch(x){alert('गलत फ़ाइल')}
+  };
+  r.readAsText(f);
+}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+render();
+</script>
+</body>
+</html>
